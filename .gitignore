@@ -1,0 +1,10 @@
+node_modules
+.next
+out
+pub
+shot*.png
+*.tsbuildinfo
+.env*.local
+.env
+.vercel
+.DS_Store
