@@ -1,9 +1,10 @@
 'use client';
 import type { TransportMode } from '../../lib/transport';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { localPos, useStore } from '../../lib/store';
-import { CITY, HALF, ZONES } from '../../lib/world';
-import { charById } from '../../lib/characters';
+import { actionQueue, localPos, useStore } from '../../lib/store';
+import { HALF, SHORE, SITE, SOLIDS, ZONES } from '../../lib/world';
+import { accentOf } from '../../lib/characters';
+import { HEAR, SEE } from '../../lib/proximity';
 import { touchMove } from '../world/Players';
 
 // ---------- chat de texto ----------
@@ -42,8 +43,6 @@ export function Chat({ onSend }: { onSend: (text: string) => void }) {
 }
 
 // ---------- áudio/vídeo por proximidade ----------
-const HEAR = 35; // metros: até onde o áudio chega
-const SEE = 25; // metros: até onde o vídeo aparece
 
 function RemoteMedia({ id, stream }: { id: string; stream: MediaStream }) {
   const audio = useRef<HTMLAudioElement>(null);
@@ -74,7 +73,7 @@ function RemoteMedia({ id, stream }: { id: string; stream: MediaStream }) {
   );
 }
 
-export function MediaDock({ onToggle, error }: { onToggle: (mic: boolean, cam: boolean) => void; error: string | null }) {
+export function MediaDock({ onToggle, error }: { onToggle: (kind: 'mic' | 'cam') => void; error: string | null }) {
   const { mic, cam, localStream, remoteStreams, me } = useStore();
   const self = useRef<HTMLVideoElement>(null);
   useEffect(() => { if (self.current) self.current.srcObject = localStream; }, [localStream, cam]);
@@ -87,8 +86,8 @@ export function MediaDock({ onToggle, error }: { onToggle: (mic: boolean, cam: b
         {Object.entries(remoteStreams).map(([id, st]) => <RemoteMedia key={id} id={id} stream={st} />)}
       </div>
       <div className="media-btns">
-        <button className={mic ? 'on' : ''} onClick={() => onToggle(!mic, cam)}>{mic ? '🎙️ Mic ligado' : '🎙️ Ligar mic'}</button>
-        <button className={cam ? 'on' : ''} onClick={() => onToggle(mic, !cam)}>{cam ? '📷 Câmera ligada' : '📷 Ligar câmera'}</button>
+        <button className={mic ? 'on' : ''} onClick={() => onToggle('mic')}>{mic ? '🎙️ Mic ligado' : '🎙️ Ligar mic'}</button>
+        <button className={cam ? 'on' : ''} onClick={() => onToggle('cam')}>{cam ? '📷 Câmera ligada' : '📷 Ligar câmera'}</button>
       </div>
       {error && <div className="err">{error}</div>}
       <div className="hint">Áudio e vídeo por proximidade: chegue perto de alguém para ouvir e ver.</div>
@@ -105,8 +104,11 @@ export function Minimap() {
     const g = c.getContext('2d')!; const k = 180 / (HALF * 2);
     g.fillStyle = '#0b0e13'; g.fillRect(0, 0, 180, 180);
     for (const z of ZONES) { g.fillStyle = z.color + '22'; g.beginPath(); g.arc((z.x + HALF) * k, (z.z + HALF) * k, z.r * k, 0, 7); g.fill(); }
+    g.fillStyle = '#1a1030'; g.fillRect(0, (SHORE + HALF) * k, 180, 180);
+    g.fillStyle = '#6b4a33';
+    for (const b of SITE.pier) g.fillRect((b.x - b.w / 2 + HALF) * k, (b.z - b.d / 2 + HALF) * k, b.w * k, b.d * k);
     g.fillStyle = '#2a3140';
-    for (const b of CITY) g.fillRect((b.x - b.w / 2 + HALF) * k, (b.z - b.d / 2 + HALF) * k, b.w * k, b.d * k);
+    for (const b of SOLIDS) g.fillRect((b.x - b.w / 2 + HALF) * k, (b.z - b.d / 2 + HALF) * k, b.w * k, b.d * k);
     return c;
   }, []);
   useEffect(() => {
@@ -116,7 +118,7 @@ export function Minimap() {
         const g = c.getContext('2d')!; const k = 180 / (HALF * 2);
         g.drawImage(base, 0, 0);
         for (const p of Object.values(useStore.getState().players)) {
-          g.fillStyle = charById(p.char).accent === '#0F1411' ? '#3DF58A' : charById(p.char).accent;
+          g.fillStyle = accentOf(p.char);
           g.beginPath(); g.arc((p.x + HALF) * k, (p.z + HALF) * k, 3, 0, 7); g.fill();
         }
         const x = (localPos.x + HALF) * k, y = (localPos.z + HALF) * k;
@@ -135,6 +137,7 @@ export function HUD({ mode }: { mode: TransportMode }) {
   const zone = useStore((s) => s.zone);
   const count = useStore((s) => Object.keys(s.players).length + 1);
   const [help, setHelp] = useState(true);
+  const prompt = useStore((s) => s.prompt);
   const [flash, setFlash] = useState<string | null>(null);
   useEffect(() => { if (zone) { setFlash(zone); const t = setTimeout(() => setFlash(null), 2500); return () => clearTimeout(t); } }, [zone]);
   return (
@@ -146,12 +149,15 @@ export function HUD({ mode }: { mode: TransportMode }) {
         {mode === 'p2p' && <span className="pill">P2P</span>}
       </div>
       {flash && <div className="zone-flash">{flash}</div>}
+      {prompt && <div className="prompt"><kbd>F</kbd>{prompt.replace(/^F · /, '')}</div>}
       {help && (
         <div className="help" onClick={() => setHelp(false)}>
           <b>Controles</b>
           <div>WASD / setas: andar · Shift: correr</div>
           <div>Arrastar o mouse: girar câmera · Rodinha: zoom</div>
           <div>Enter: chat · Q/E: girar câmera</div>
+          <div>F: sentar · pegar patinete nas estações ⚡ · 1: dançar</div>
+          <div>Entre nos prédios com porta de vidro</div>
           <small>clique para fechar</small>
         </div>
       )}
@@ -160,6 +166,17 @@ export function HUD({ mode }: { mode: TransportMode }) {
 }
 
 // ---------- joystick touch ----------
+// Botões de ação no celular (o teclado usa F e 1)
+export function TouchActions() {
+  const prompt = useStore((s) => s.prompt);
+  return (
+    <div className="touch-acts">
+      {prompt && <button onClick={() => actionQueue.push('use')}>{prompt.replace(/^F · /, '')}</button>}
+      <button onClick={() => actionQueue.push('dance')}>Dançar</button>
+    </div>
+  );
+}
+
 export function Joystick() {
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const origin = useRef({ x: 0, y: 0 });

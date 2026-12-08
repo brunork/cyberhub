@@ -1,19 +1,21 @@
 import { create } from 'zustand';
-import type { CharacterId } from './characters';
+import type { AvatarCode } from './characters';
+import type { Act } from './transport';
 
 export type PlayerState = {
   id: string;
   nick: string;
-  char: CharacterId;
+  char: AvatarCode;
   x: number; y: number; z: number; ry: number;
   moving: boolean;
+  act?: string; // 'sit' | 'dance' | 'ride' (validado com isAct); y = altura extra do assento
   t: number; // último update (ms)
 };
 
 export type ChatMsg = { id: string; from: string; nick: string; text: string; t: number; system?: boolean };
 
 type Store = {
-  me: { id: string; nick: string; char: CharacterId } | null;
+  me: { id: string; nick: string; char: AvatarCode } | null;
   players: Record<string, PlayerState>;
   chat: ChatMsg[];
   zone: string | null;
@@ -21,6 +23,8 @@ type Store = {
   localStream: MediaStream | null;
   mic: boolean; cam: boolean;
   chatFocused: boolean;
+  prompt: string | null; // dica contextual (ex.: "F · sentar")
+  setPrompt: (p: string | null) => void;
   setMe: (me: Store['me']) => void;
   upsertPlayer: (p: Partial<PlayerState> & { id: string }) => void;
   removePlayer: (id: string) => void;
@@ -33,7 +37,10 @@ type Store = {
 };
 
 // posição local fica fora do React (atualizada a cada frame)
-export const localPos = { x: 0, y: 0, z: 0, ry: 0, moving: false };
+export const localPos = { x: 0, y: 0, z: 0, ry: 0, moving: false, act: null as Act | null };
+// pedidos de ação vindos do teclado ou dos botões de toque; consumidos no frame do jogador local
+// use = tecla F: senta/levanta, pega/devolve patinete, conforme o que estiver perto
+export const actionQueue: ('use' | 'dance')[] = [];
 
 export const useStore = create<Store>((set) => ({
   me: null,
@@ -44,11 +51,15 @@ export const useStore = create<Store>((set) => ({
   localStream: null,
   mic: false, cam: false,
   chatFocused: false,
+  prompt: null,
+  setPrompt: (prompt) => set({ prompt }),
   setMe: (me) => set({ me }),
   upsertPlayer: (p) =>
     set((s) => {
       const prev = s.players[p.id];
-      const next = { ...(prev ?? { nick: '???', char: 'alien', x: 0, y: 0, z: 0, ry: 0, moving: false }), ...p, t: Date.now() } as PlayerState;
+      const next = { ...(prev ?? { nick: '???', char: 'founder.1.2', x: 0, y: 0, z: 0, ry: 0, moving: false }), ...p, t: Date.now() } as PlayerState;
+      // mensagem de estado sem act = de pé (JSON não carrega undefined, então limpa aqui)
+      if ('x' in p) next.act = typeof p.act === 'string' ? p.act : undefined;
       return { players: { ...s.players, [p.id]: next } };
     }),
   removePlayer: (id) =>

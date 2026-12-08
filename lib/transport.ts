@@ -2,11 +2,15 @@
 // - SupabaseTransport: produção (Supabase Realtime: presence + broadcast). Gratuito no plano free.
 // - LocalTransport: modo demo sem backend (BroadcastChannel: funciona entre abas do mesmo navegador).
 import { createClient, type RealtimeChannel } from '@supabase/supabase-js';
-import type { CharacterId } from './characters';
+import type { AvatarCode } from './characters';
 import { P2PTransport } from './p2p';
 
-export type Hello = { id: string; nick: string; char: CharacterId };
-export type StateMsg = { id: string; x: number; y: number; z: number; ry: number; moving: boolean };
+export type Hello = { id: string; nick: string; char: AvatarCode };
+// act é opcional: clientes antigos não mandam e ignoram o campo (e valores que não conhecem)
+export const ACTS = ['sit', 'dance', 'ride'] as const;
+export type Act = (typeof ACTS)[number];
+export const isAct = (a: unknown): a is Act => (ACTS as readonly unknown[]).includes(a);
+export type StateMsg = { id: string; x: number; y: number; z: number; ry: number; moving: boolean; act?: Act };
 export type ChatWire = { id: string; from: string; nick: string; text: string; t: number };
 export type SignalMsg = { from: string; to: string; data: unknown };
 
